@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<title>LOOP | تعديل البروفايل</title>
+<style>
+:root{--c:#1EC8FF}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:#0d0f14;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+body{display:flex;flex-direction:column;align-items:center;padding:18px 12px 28px;gap:14px;user-select:none;-webkit-user-select:none;min-height:100vh}
+h1{font-size:19px;margin:0}
+.hint{margin:0;color:#9aa3b2;font-size:14px;text-align:center;line-height:1.7}
+#card{position:relative;width:min(100%,760px);aspect-ratio:1200/750;overflow:hidden;border-radius:14px;background:#000}
+#bg{position:absolute;inset:-8%;width:116%;height:116%;object-fit:cover;filter:blur(22px) brightness(.55);pointer-events:none}
+.ring{position:absolute;pointer-events:none}
+.frame{position:absolute;overflow:hidden;touch-action:none;cursor:grab}
+.frame.on{outline:2px solid var(--c)}
+.frame img{position:absolute;max-width:none;pointer-events:none;-webkit-user-drag:none}
+.rows{width:min(100%,760px);display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:center;gap:10px;background:#161a22;border-radius:12px;padding:10px 14px}
+.row label{min-width:92px;font-size:14px;color:#cfd6e2}
+.row input{flex:1;accent-color:var(--c)}
+.btns{display:flex;gap:10px;width:min(100%,760px)}
+button{flex:1;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}
+#save{background:var(--c);color:#04121a}
+#reset{background:#232836;color:#fff}
+button:disabled{opacity:.5}
+#msg{min-height:22px;font-size:15px;text-align:center;color:var(--c)}
+#msg.err{color:#ff6b6b}
+</style>
+</head>
+<body>
+<h1>تعديل مكان الصور</h1>
+<p class="hint">اسحب البنر أو الافتار بإصبعك لين يعجبك المكان<br>وكبّر بإصبعين أو من الشريط تحت</p>
+<div id="card">
+  <img id="bg" alt="">
+  <div class="ring" id="br"></div>
+  <div class="frame" id="fb"><img id="ib" alt=""></div>
+  <div class="ring" id="ar"></div>
+  <div class="frame" id="fa"><img id="ia" alt=""></div>
+</div>
+<div class="rows">
+  <div class="row"><label>تكبير البنر</label><input type="range" id="zb" min="100" max="250" value="100"></div>
+  <div class="row"><label>تكبير الافتار</label><input type="range" id="za" min="100" max="250" value="100"></div>
+</div>
+<div class="btns"><button id="save" disabled>حفظ</button><button id="reset">رجوع للأصل</button></div>
+<div id="msg"></div>
+<script>
+const API = "https://pfllevlgayesymaczbuz.supabase.co/functions/v1/loop-ext";
+const tok = new URLSearchParams(location.search).get("t") || "";
+const G = { W: 1200, H: 750 };
+const T = { b: { x: 60, y: 56, w: 1080, h: 450, r: 34 }, a: { x: 115, y: 341, w: 330, h: 330, r: 165 } };
+const $ = (id) => document.getElementById(id);
+const img = { a: $("ia"), b: $("ib") }, frame = { a: $("fa"), b: $("fb") }, zoom = { a: $("za"), b: $("zb") };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const c1 = (v) => clamp(Number(v) || 0, -1, 1);
+let pos = {}, s = 1;
+const msg = (t, err) => { $("msg").textContent = t; $("msg").className = err ? "err" : ""; };
+
+// same framing math as the bot's card (loop-anim cover)
+function geom(k) {
+  const f = T[k], el = img[k], sw = el.naturalWidth, sh = el.naturalHeight;
+  if (!sw || !sh) return null;
+  const z = clamp(Number(pos[k + "z"]) || 1, 1, 2.5), r = Math.max(f.w / sw, f.h / sh) * z;
+  const cw = Math.min(sw, f.w / r), ch = Math.min(sh, f.h / r);
+  return { f, sw, sh, z, r, cw, ch };
+}
+function place(k) {
+  const g = geom(k); if (!g) return;
+  const x0 = clamp((g.sw - g.cw) / 2 * (1 + c1(pos[k + "x"])), 0, g.sw - g.cw);
+  const y0 = clamp((g.sh - g.ch) / 2 * (1 + c1(pos[k + "y"])), 0, g.sh - g.ch);
+  const el = img[k].style;
+  el.width = g.sw * g.r * s + "px"; el.height = g.sh * g.r * s + "px";
+  el.left = -x0 * g.r * s + "px"; el.top = -y0 * g.r * s + "px";
+  zoom[k].value = Math.round(g.z * 100);
+}
+function layout() {
+  s = $("card").clientWidth / G.W;
+  for (const k of ["a", "b"]) {
+    const f = T[k], st = frame[k].style;
+    st.left = f.x * s + "px"; st.top = f.y * s + "px"; st.width = f.w * s + "px"; st.height = f.h * s + "px"; st.borderRadius = (k === "a" ? "50%" : f.r * s + "px");
+    const ring = $(k + "r").style, e = (k === "a" ? 5 : 3) * s;
+    ring.left = (f.x * s - e) + "px"; ring.top = (f.y * s - e) + "px"; ring.width = (f.w * s + 2 * e) + "px"; ring.height = (f.h * s + 2 * e) + "px";
+    ring.borderRadius = k === "a" ? "50%" : (f.r * s + e) + "px";
+    ring.background = k === "a" ? "rgba(255,255,255,.3)" : "rgba(255,255,255,.22)";
+    place(k);
+  }
+}
+
+// drag with one finger, pinch with two
+function bind(k) {
+  const el = frame[k], pts = new Map();
+  let start = null;
+  const begin = () => {
+    const g = geom(k); if (!g) return;
+    const list = [...pts.values()];
+    start = { pos: { ...pos }, g, p: list[0], d: list.length > 1 ? Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y) : 0 };
+  };
+  el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); el.classList.add("on"); begin(); });
+  el.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const list = [...pts.values()], g = start.g;
+    if (list.length > 1 && start.d) {
+      const d = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y);
+      pos[k + "z"] = +clamp(g.z * d / start.d, 1, 2.5).toFixed(3);
+    } else {
+      const dx = list[0].x - start.p.x, dy = list[0].y - start.p.y;
+      const fx = (g.sw - g.cw) / 2, fy = (g.sh - g.ch) / 2;
+      const x0 = fx * (1 + c1(start.pos[k + "x"])) - dx / (g.r * s), y0 = fy * (1 + c1(start.pos[k + "y"])) - dy / (g.r * s);
+      if (fx > 0.5) pos[k + "x"] = +c1(x0 / fx - 1).toFixed(3);
+      if (fy > 0.5) pos[k + "y"] = +c1(y0 / fy - 1).toFixed(3);
+    }
+    place(k);
+  });
+  const end = (e) => { pts.delete(e.pointerId); if (!pts.size) { el.classList.remove("on"); start = null; } else begin(); };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  el.addEventListener("wheel", (e) => { e.preventDefault(); pos[k + "z"] = +clamp((Number(pos[k + "z"]) || 1) - e.deltaY / 800, 1, 2.5).toFixed(3); place(k); }, { passive: false });
+  zoom[k].addEventListener("input", () => { pos[k + "z"] = Number(zoom[k].value) / 100; place(k); });
+}
+
+async function load() {
+  if (!tok) { msg("الرابط ناقص، ارجع لديسكورد وافتحه من زر تعديل المكان", true); return; }
+  const r = await fetch(`${API}?edit=${encodeURIComponent(tok)}`).catch(() => null);
+  const d = r && r.ok ? await r.json() : null;
+  if (!d || !d.ok) { msg(d && d.error ? d.error : "الرابط انتهى، ارفع الصور من جديد", true); return; }
+  pos = d.pos || {};
+  let n = 0;
+  for (const k of ["a", "b"]) img[k].onload = () => { place(k); if (++n === 2) $("save").disabled = false; };
+  img.a.src = d.a; img.b.src = d.b; $("bg").src = d.b;
+}
+
+$("save").onclick = async () => {
+  $("save").disabled = true; msg("جاري الحفظ...");
+  const r = await fetch(`${API}?edit=${encodeURIComponent(tok)}`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ pos }) }).catch(() => null);
+  const d = r && r.ok ? await r.json() : null;
+  $("save").disabled = false;
+  if (!d || !d.ok) { msg(d && d.error ? d.error : "صار خطأ، جرب مرة ثانية", true); return; }
+  msg(d.refreshed ? "تم الحفظ، ارجع لديسكورد وبتلقى المعاينة تغيرت" : "تم الحفظ، ارجع لديسكورد واضغط تحديث المعاينة");
+};
+$("reset").onclick = () => { pos = {}; place("a"); place("b"); };
+
+bind("a"); bind("b");
+addEventListener("resize", layout);
+layout(); load();
+</script>
+</body>
+</html>
